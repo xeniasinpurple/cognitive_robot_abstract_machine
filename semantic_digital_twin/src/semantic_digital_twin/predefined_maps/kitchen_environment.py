@@ -13,7 +13,6 @@ import numpy as np
 from krrood.patterns.float_enumeration import FloatEnum
 
 from semantic_digital_twin.datastructures.prefixed_name import PrefixedName
-from semantic_digital_twin.predefined_maps.sofa_seats import SofaSeat
 from semantic_digital_twin.semantic_annotations.semantic_annotations import Room, Floor
 from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     Aperture,
@@ -34,11 +33,13 @@ from semantic_digital_twin.semantic_annotations.semantic_annotations import (
     Desk,
     Sink,
     Dishwasher,
+    WashingMachine,
     Cooktop,
     Oven,
     WallPanel,
     KitchenIsland,
 )
+from semantic_digital_twin.adapters.urdf import URDFParser
 from semantic_digital_twin.specifications.connections import (
     PrismaticConnectionSpecification,
     RevoluteConnectionSpecification,
@@ -446,11 +447,7 @@ class SofaResource(StrEnum):
 @dataclass
 class KitchenSofa:
     """
-    A sofa with two seat cushions, two back cushions and solid armrests, facing along
-    its -x axis.
-
-    Above each seat cushion hangs the region of one :class:`SofaSeat` place, listed
-    among the seat places of the :class:`Sofa`.
+    A sofa with two seat cushions, two back cushions and solid armrests.
     """
 
     origin_height: float = 0.34
@@ -508,11 +505,6 @@ class KitchenSofa:
     seat_surface_thickness: float = 0.005
     """
     Thickness of the virtual seating support region.
-    """
-    seat_place_height: float = 0.9
-    """
-    How far above the top of a seat cushion the region of its :class:`SofaSeat` place
-    reaches, enough to hold a seated adult up to the head.
     """
     geometry_directory: Path = field(
         default_factory=lambda: create_cache_dir(SofaResource.GEOMETRY)
@@ -636,31 +628,12 @@ class KitchenSofa:
             (inner_width, self.width / 2),
         ):
             meshes.append(self.arm.create_mesh(minimum, maximum, self.origin_height))
-        cushion_widths = {
-            SofaSeat.LEFT: (-inner_width, -self.cushion_gap / 2, self.left_back),
-            SofaSeat.RIGHT: (self.cushion_gap / 2, inner_width, self.right_back),
-        }
-        for minimum, maximum, back in cushion_widths.values():
+        for minimum, maximum, back in (
+            (-inner_width, -self.cushion_gap / 2, self.left_back),
+            (self.cushion_gap / 2, inner_width, self.right_back),
+        ):
             meshes.append(self.seat.create_mesh(minimum, maximum, self.origin_height))
             meshes.append(back.create_mesh(minimum, maximum, self.origin_height))
-        cushion_depths = [point.depth for point in self.seat.points]
-        cushion_top = max(point.height for point in self.seat.points)
-        seat_places = [
-            RegionSpecification.box(
-                name=seat.value,
-                scale=Scale(
-                    max(cushion_depths) - min(cushion_depths),
-                    maximum - minimum,
-                    self.seat_place_height,
-                ),
-                parent_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(
-                    x=(max(cushion_depths) + min(cushion_depths)) / 2,
-                    y=(maximum + minimum) / 2,
-                    z=cushion_top - self.origin_height + self.seat_place_height / 2,
-                ),
-            )
-            for seat, (minimum, maximum, _) in cushion_widths.items()
-        ]
         envelope = trimesh.boolean.union(meshes, engine="manifold")
         shape = Mesh.from_trimesh(
             envelope,
@@ -686,7 +659,7 @@ class KitchenSofa:
             root_specification=BodySpecification(
                 name=None,
                 shapes=ShapeCollection([shape]),
-                child_specifications=[seat_surface, *seat_places],
+                child_specifications=[seat_surface],
             ),
         )
         sofa = specification.spawn(world, parent_T_self=root_T_sofa)
@@ -695,8 +668,6 @@ class KitchenSofa:
                 Region, world.get_kinematic_structure_entity_by_name(seat_surface.name)
             )
         )
-        for seat in SofaSeat:
-            sofa.add_seat_place(seat.region_in(world))
         return sofa
 
 
@@ -785,6 +756,22 @@ class KitchenMeasurements:
     """
 
 
+# %% Washing machine
+
+
+class WashingMachineLink(StrEnum):
+    """
+    The links of the Miele washing machine model in the ``iai_objects`` package that
+    carry a semantic annotation.
+    """
+
+    BODY = "washing_machine"
+    DOOR = "washing_machine_door"
+    DOOR_HANDLE = "washing_machine_door_handle"
+    DETERGENT_DRAWER = "washing_machine_detergent_drawer"
+    DETERGENT_DRAWER_HANDLE = "washing_machine_detergent_drawer_handle"
+
+
 # %% Environment construction
 @dataclass
 class KitchenEnvironment(WorldSource):
@@ -803,6 +790,7 @@ class KitchenEnvironment(WorldSource):
 
         self._build_environment_walls(world)
         self._build_environment_furniture(world)
+        self._build_washing_machine(world)
         self._build_environment_rooms(world)
 
         return world
@@ -2286,7 +2274,7 @@ class KitchenEnvironment(WorldSource):
             desk_color = Color.WHITE()
             desk_plate_thickness = 0.03
             desk_pose = HomogeneousTransformationMatrix.from_xyz_rpy(
-                x=0.05, y=1.28, z=desk_height
+                x=0.035, y=1.075, z=desk_height
             )
             desk = Desk.create_with_new_body_in_world(
                 world=world,
@@ -2469,6 +2457,53 @@ class KitchenEnvironment(WorldSource):
                 for shape in leg.root.visual.shapes:
                     shape.color = Color.BEIGE()
                 dining_table.add(leg)
+
+    def _build_washing_machine(self, world: World) -> None:
+        """
+        Stand the washing machine in the living room between the desk and the doorway,
+        its back to the south wall, and annotate its door, detergent drawer and their
+        handles.
+        """
+        washing_machine_world = URDFParser.from_file(
+            "package://iai_objects/urdf/miele_washing_machine.urdf"
+        ).create_world()
+        world.merge_world(
+            washing_machine_world,
+            FixedConnection(
+                parent=world.root,
+                child=washing_machine_world.root,
+                parent_T_connection_expression=HomogeneousTransformationMatrix.from_xyz_rpy(
+                    x=0.09175, y=2.073, yaw=np.pi
+                ),
+            ),
+        )
+        with world.modify_world():
+            washing_machine = WashingMachine(
+                name=PrefixedName(WashingMachineLink.BODY),
+                root=world.get_body_by_name(WashingMachineLink.BODY),
+            )
+            door = Door(
+                name=PrefixedName(WashingMachineLink.DOOR),
+                root=world.get_body_by_name(WashingMachineLink.DOOR),
+                handle=Handle(
+                    name=PrefixedName(WashingMachineLink.DOOR_HANDLE),
+                    root=world.get_body_by_name(WashingMachineLink.DOOR_HANDLE),
+                ),
+            )
+            drawer = Drawer(
+                name=PrefixedName(WashingMachineLink.DETERGENT_DRAWER),
+                root=world.get_body_by_name(WashingMachineLink.DETERGENT_DRAWER),
+                handle=Handle(
+                    name=PrefixedName(WashingMachineLink.DETERGENT_DRAWER_HANDLE),
+                    root=world.get_body_by_name(
+                        WashingMachineLink.DETERGENT_DRAWER_HANDLE
+                    ),
+                ),
+            )
+            for annotation in (washing_machine, door, drawer):
+                world.add_semantic_annotation_recursively(annotation)
+            washing_machine.add(door)
+            washing_machine.add(drawer)
 
     def _build_coffee_table(self, world: World) -> None:
         """
