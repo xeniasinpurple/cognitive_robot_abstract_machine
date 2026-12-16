@@ -19,7 +19,7 @@ from semantic_digital_twin.collision_checking.collision_rules import AllowCollis
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.predefined_maps.kitchen_environment import KitchenEnvironment
 from semantic_digital_twin.robots.hsrb import HSRB
-from semantic_digital_twin.semantic_annotations.semantic_annotations import WashingMachine, Floor, LaundryBasket
+from semantic_digital_twin.semantic_annotations.semantic_annotations import WashingMachine, Floor, LaundryBasket, TShirt
 from semantic_digital_twin.specifications.connections import Connection6DoFSpecification
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
@@ -46,6 +46,7 @@ class Demo(RobotDemonstration):
         # Washing Machine with an open door
         [washing_machine] = world.get_semantic_annotations_by_type(WashingMachine)
         [door] = washing_machine.doors
+        [drum] = washing_machine.containers
         door.root.parent_connection.position = 1.570796
 
         # Empty laundry basket
@@ -59,8 +60,16 @@ class Demo(RobotDemonstration):
                 scale=Scale(0.35, 0.5, 0.25),
             )
 
+            tshirt = TShirt.create_with_new_body_in_world(
+                name=SceneEntity.T_SHIRT.value,
+                world=world,
+                world_root_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(x=drum.root.global_pose.x, y=drum.root.global_pose.y, z=drum.root.global_pose.z),
+                parent_connection_specification=Connection6DoFSpecification(),
+                scale=Scale(x=0.56, y=0.46, z=0.002)
+            )
+
     def is_scene_populated(self, world: World) -> bool:
-        return bool(world.get_semantic_annotations_by_type(WashingMachine)) and bool(world.get_semantic_annotations_by_type(LaundryBasket))
+        return bool(world.get_semantic_annotations_by_type(WashingMachine)) and bool(world.get_semantic_annotations_by_type(LaundryBasket)) and bool(world.get_semantic_annotations_by_type(TShirt))
 
     def build_context_extensions(self, world: World) -> list[ContextExtension]:
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)

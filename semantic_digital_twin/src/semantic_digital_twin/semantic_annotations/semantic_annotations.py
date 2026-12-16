@@ -1966,6 +1966,7 @@ class WashingMachine(HasCaseAsRootBody, HasDoors, HasDrawers, HasContainers):
     def _hole_direction_axis(cls) -> Vector3:
         return Vector3.NEGATIVE_X()
 
+@dataclass(eq=False)
 class LaundryBasket(HasCaseAsRootBody, Container, IsPerceivable):
     """
     A basket that laundry is kept and carried in, open at the top.
@@ -1974,3 +1975,9 @@ class LaundryBasket(HasCaseAsRootBody, Container, IsPerceivable):
     @classproperty
     def _hole_direction_axis(cls) -> Vector3:
         return Vector3.Z()
+
+@dataclass(eq=False)
+class TShirt(Cloth, IsPerceivable):
+    """
+    TShirt
+    """
