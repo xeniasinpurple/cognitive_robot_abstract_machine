@@ -2,10 +2,13 @@ import math
 from dataclasses import dataclass
 from enum import Enum
 
+import mujoco
+
 from coraplex.demonstrations import RobotDemonstration
 from coraplex.locations.locations import ReachabilityLocation
 from coraplex.plans.context_extensions import RobotAccess
 from coraplex.plans.executors import PhysicallySimulatedPlanExecutor
+from coraplex.querying.grasp_closeness import GraspsByCloseness
 from coraplex.robot_plans.actions.core.navigation import NavigateAction, PathPlanningNavigateAction, \
     GetReadyToDriveAction
 from coraplex.robot_plans.actions.core.pick_up import PickUpAction
@@ -15,10 +18,12 @@ from cramph.statechart import Statechart
 from cramph.composites import Sequence
 from krrood_spatial_math.spatial_types import Pose, Pose2D, HomogeneousTransformationMatrix
 from semantic_digital_twin import world
+from semantic_digital_twin.adapters.multi_sim import MujocoSim
 from semantic_digital_twin.collision_checking.collision_rules import AllowCollisionBetweenGroups
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.predefined_maps.kitchen_environment import KitchenEnvironment
 from semantic_digital_twin.robots.hsrb import HSRB
+from semantic_digital_twin.semantic_annotations.mixins import HasRootKinematicStructureEntity, HasRootBody
 from semantic_digital_twin.semantic_annotations.semantic_annotations import WashingMachine, Floor, LaundryBasket, TShirt
 from semantic_digital_twin.specifications.connections import Connection6DoFSpecification
 from semantic_digital_twin.specifications.robots import RobotSpecification
@@ -60,12 +65,28 @@ class Demo(RobotDemonstration):
                 scale=Scale(0.35, 0.5, 0.25),
             )
 
-            tshirt = TShirt.create_with_new_body_in_world(
-                name=SceneEntity.T_SHIRT.value,
+            tshirt1 = TShirt.create_with_new_body_in_world(
+                name=SceneEntity.T_SHIRT.value + "1",
                 world=world,
                 world_root_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(x=drum.root.global_pose.x, y=drum.root.global_pose.y, z=drum.root.global_pose.z),
                 parent_connection_specification=Connection6DoFSpecification(),
-                scale=Scale(x=0.56, y=0.46, z=0.002)
+                scale=Scale(x=0.1, y=0.1, z=0.1)
+            )
+
+            tshirt2 = TShirt.create_with_new_body_in_world(
+                name=SceneEntity.T_SHIRT.value + "2",
+                world=world,
+                world_root_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(x=drum.root.global_pose.x, y=drum.root.global_pose.y-0.15, z=drum.root.global_pose.z+0.05),
+                parent_connection_specification=Connection6DoFSpecification(),
+                scale=Scale(x=0.1, y=0.1, z=0.1)
+            )
+
+            tshirt3 = TShirt.create_with_new_body_in_world(
+                name=SceneEntity.T_SHIRT.value + "3",
+                world=world,
+                world_root_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(x=drum.root.global_pose.x, y=drum.root.global_pose.y+0.15, z=drum.root.global_pose.z-0.05),
+                parent_connection_specification=Connection6DoFSpecification(),
+                scale=Scale(x=0.1, y=0.1, z=0.1)
             )
 
     def is_scene_populated(self, world: World) -> bool:
@@ -87,6 +108,14 @@ class Demo(RobotDemonstration):
             )
         return [RobotAccess(robot=robot)]
 
+    def build_simulation(self, world: World) -> MujocoSim:
+        return MujocoSim(
+            world=world,
+            headless=False,
+            cone=mujoco.mjtCone.mjCONE_ELLIPTIC,
+            noslip_iterations=3,
+        )
+
     def build_statechart(self, context: StatechartContext) -> Statechart:
         robot = context.require_extension(extension_type=RobotAccess).robot
         [arm] = robot.all_arms
@@ -94,16 +123,17 @@ class Demo(RobotDemonstration):
         [washing_machine] = context.world.get_semantic_annotations_by_type(WashingMachine)
         [door] = washing_machine.doors
         [drum] = washing_machine.containers
-        drum_midpoint = Pose.from_xyz_rpy(x=(door.root.global_pose.x - drum.root.global_pose.x), y=drum.root.global_pose.y, z=drum.root.global_pose.z, reference_frame=context.world.root)
-        reachable = ReachabilityLocation(arm=arm, context=context,target_pose=drum_midpoint)
+
+
+        robot_infront_wm = Pose2D.from_xy_yaw(x=washing_machine.root.global_pose.x + 1.5, y=washing_machine.root.global_pose.y + 0, yaw=math.pi, reference_frame=context.world.root)
+
 
         statechart = Statechart(context=context)
         statechart.add_node(
             node=Sequence(
                 nodes=[
                     GetReadyToDriveAction(),
-                    PathPlanningNavigateAction(planar_goal_pose=Pose2D.from_xy_yaw(x=washing_machine.root.global_pose.x + 1.5, y=washing_machine.root.global_pose.y + 0, yaw=math.pi, reference_frame=context.world.root)),
-                    NavigateAction(planar_goal_pose=next(reachable.candidates()))
+                    PathPlanningNavigateAction(planar_goal_pose=robot_infront_wm),
                 ]
             )
         )
