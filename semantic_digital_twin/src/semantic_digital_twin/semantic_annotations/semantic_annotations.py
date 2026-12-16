@@ -1953,6 +1953,7 @@ class CoffeeMachine(HasRootBody):
 
     _synonyms = {"coffe"}
 
+# LAUNDRY
 @dataclass(eq=False)
 class WashingMachine(HasCaseAsRootBody, HasDoors, HasDrawers, HasContainers):
     """
@@ -1964,3 +1965,12 @@ class WashingMachine(HasCaseAsRootBody, HasDoors, HasDrawers, HasContainers):
     @classproperty
     def _hole_direction_axis(cls) -> Vector3:
         return Vector3.NEGATIVE_X()
+
+class LaundryBasket(HasCaseAsRootBody, Container, IsPerceivable):
+    """
+    A basket that laundry is kept and carried in, open at the top.
+    """
+
+    @classproperty
+    def _hole_direction_axis(cls) -> Vector3:
+        return Vector3.Z()

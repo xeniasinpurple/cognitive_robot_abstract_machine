@@ -13,16 +13,19 @@ from coraplex.robot_plans.actions.core.robot_body import MoveTorsoAction, ParkAr
 from cramph.context import StatechartContext, ContextExtension
 from cramph.statechart import Statechart
 from cramph.composites import Sequence
-from krrood_spatial_math.spatial_types import Pose, Pose2D
+from krrood_spatial_math.spatial_types import Pose, Pose2D, HomogeneousTransformationMatrix
 from semantic_digital_twin import world
 from semantic_digital_twin.collision_checking.collision_rules import AllowCollisionBetweenGroups
 from semantic_digital_twin.datastructures.definitions import TorsoState
 from semantic_digital_twin.predefined_maps.kitchen_environment import KitchenEnvironment
 from semantic_digital_twin.robots.hsrb import HSRB
-from semantic_digital_twin.semantic_annotations.semantic_annotations import WashingMachine, Floor
+from semantic_digital_twin.semantic_annotations.semantic_annotations import WashingMachine, Floor, LaundryBasket
+from semantic_digital_twin.specifications.connections import Connection6DoFSpecification
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
 from semantic_digital_twin.world import World
+from semantic_digital_twin.world_description.geometry import Scale
+
 
 class SceneEntity(Enum):
     FLOOR = "floor"
@@ -40,12 +43,24 @@ class Demo(RobotDemonstration):
         return RobotSpecification(self.used_robot)
 
     def populate_scene(self, world: World) -> None:
+        # Washing Machine with an open door
         [washing_machine] = world.get_semantic_annotations_by_type(WashingMachine)
         [door] = washing_machine.doors
         door.root.parent_connection.position = 1.570796
 
+        # Empty laundry basket
+        with world.modify_world():
+            basket = LaundryBasket.create_with_new_body_in_world(
+                name=SceneEntity.LAUNDRY_BASKET.value,
+                world=world,
+                world_root_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(x=washing_machine.root.global_pose.x, y=washing_machine.root.global_pose.y)
+                                  @ HomogeneousTransformationMatrix.from_xyz_rpy(x=1, y=0.5, z=0.01, yaw=math.pi),
+                parent_connection_specification=Connection6DoFSpecification(),
+                scale=Scale(0.35, 0.5, 0.25),
+            )
+
     def is_scene_populated(self, world: World) -> bool:
-        return bool(world.get_semantic_annotations_by_type(WashingMachine))
+        return bool(world.get_semantic_annotations_by_type(WashingMachine)) and bool(world.get_semantic_annotations_by_type(LaundryBasket))
 
     def build_context_extensions(self, world: World) -> list[ContextExtension]:
         [robot] = world.get_semantic_annotations_by_type(self.used_robot)
