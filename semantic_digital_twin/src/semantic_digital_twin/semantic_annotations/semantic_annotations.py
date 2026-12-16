@@ -54,7 +54,7 @@ from semantic_digital_twin.semantic_annotations.mixins import (
     IsGraspable,
     HasRim,
     HasDrawnGraspsByDefault,
-    HasSeatPlaces,
+    HasSeatPlaces, HasContainers,
 )
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.grasping.grasp_strategies import (
@@ -220,19 +220,6 @@ class Dishwasher(HasCaseAsRootBody, HasDoors, HasDrawers):
 
     It typically has a front door that opens to reveal racks for loading dirty items and
     a control panel for selecting wash cycles.
-    """
-
-    @classproperty
-    def _hole_direction_axis(cls) -> Vector3:
-        return Vector3.NEGATIVE_X()
-
-
-@dataclass(eq=False)
-class WashingMachine(HasCaseAsRootBody, HasDoors, HasDrawers):
-    """
-    A washing machine is a household appliance that washes laundry in a drum.
-
-    It typically has a front door to load the drum and a pull-out detergent drawer.
     """
 
     @classproperty
@@ -1965,3 +1952,15 @@ class CoffeeMachine(HasRootBody):
     """
 
     _synonyms = {"coffe"}
+
+@dataclass(eq=False)
+class WashingMachine(HasCaseAsRootBody, HasDoors, HasDrawers, HasContainers):
+    """
+    A washing machine is a household appliance that washes laundry in a drum.
+
+    It typically has a front door to load the drum and a pull-out detergent drawer.
+    """
+
+    @classproperty
+    def _hole_direction_axis(cls) -> Vector3:
+        return Vector3.NEGATIVE_X()

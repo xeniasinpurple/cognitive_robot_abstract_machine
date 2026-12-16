@@ -113,8 +113,8 @@ if TYPE_CHECKING:
         ShelfLayer,
         Wall,
         CounterTop,
-        Cabinet,
-    )
+        Cabinet, Container,
+)
     from semantic_digital_twin.world import World
     from semantic_digital_twin.world_description.graph_of_convex_sets.boxes import (
         PlanarGraphOfBoundingBoxes,
@@ -832,6 +832,18 @@ class HasDrawers(PartWholeRelationship, Mixin):
     """
     The drawers of the semantic annotation.
     """
+
+@dataclass(eq=False)
+class HasContainers(PartWholeRelationship, Mixin):
+    """
+    A mixin class for semantic annotations that have containers.
+    """
+    containers: list[Container] = field(
+        default_factory=list,
+        hash=False,
+        kw_only=True,
+        metadata=IsPartWholeRelationship().as_dict(),
+    )
 
 
 @dataclass(eq=False)
