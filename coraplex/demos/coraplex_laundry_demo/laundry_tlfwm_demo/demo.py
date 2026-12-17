@@ -6,26 +6,45 @@ import mujoco
 import numpy as np
 
 from coraplex.demonstrations import RobotDemonstration
+from coraplex.locations.locations import ReachabilityLocation
 from coraplex.plans.context_extensions import RobotAccess
 from coraplex.plans.executors import PhysicallySimulatedPlanExecutor
-from coraplex.robot_plans.actions.core.navigation import NavigateAction, PathPlanningNavigateAction
+from coraplex.querying.grasp_closeness import GraspsByCloseness
+from coraplex.robot_plans.actions.core.misc import MoveToReach
+from coraplex.robot_plans.actions.core.navigation import NavigateAction, PathPlanningNavigateAction, \
+    GetReadyToDriveAction
+from coraplex.robot_plans.actions.core.pick_up import PickUpAction, ReachAction, \
+    VerticalPickUpFromHorizontalContainerAction
+from coraplex.robot_plans.actions.core.robot_body import MoveTorsoAction, ParkArmsAction, MoveManipulatorAction, \
+    SetGripperAction, FollowToolCenterPointPathAction
 from cramph.context import StatechartContext, ContextExtension
+from cramph.executor import StatechartExecutor, SimulationPacer
 from cramph.statechart import Statechart
 from cramph.composites import Sequence, Parallel
+from giskardpy.motion_control import MotionControl
+from giskardpy.motion_statechart.tasks.cartesian_tasks import CartesianPosition, CartesianPose
 from giskardpy.motion_statechart.tasks.joint_tasks import JointPositionList
+from giskardpy.qp.qp_controller_config import QPControllerConfig
 from krrood_spatial_math.spatial_types import Pose, Pose2D, HomogeneousTransformationMatrix, RotationMatrix
+from probabilistic_model.bayesian_network.bayesian_network import Root
+from semantic_digital_twin import world
 from semantic_digital_twin.adapters.multi_sim import MujocoSim
+from semantic_digital_twin.collision_checking import collision_rules
 from semantic_digital_twin.collision_checking.collision_rules import AllowCollisionBetweenGroups
+from semantic_digital_twin.datastructures.definitions import TorsoState, GripperState
 from semantic_digital_twin.datastructures.joint_state import JointState
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
 from semantic_digital_twin.predefined_maps.kitchen_environment import KitchenEnvironment
-from semantic_digital_twin.robots.hsrb import HSRB, HSRBJoint
+from semantic_digital_twin.robots.hsrb import HSRB, HSRBJoint, HSRBGripper
+from semantic_digital_twin.robots.robot_parts import AbstractRobotPart
+from semantic_digital_twin.semantic_annotations.mixins import HasRootKinematicStructureEntity, HasRootBody
 from semantic_digital_twin.semantic_annotations.semantic_annotations import WashingMachine, Floor, LaundryBasket, TShirt
 from semantic_digital_twin.specifications.connections import Connection6DoFSpecification
 from semantic_digital_twin.specifications.robots import RobotSpecification
 from semantic_digital_twin.specifications.worlds import WorldSpecification
 from semantic_digital_twin.world import World
 from semantic_digital_twin.world_description.geometry import Scale
+from semantic_digital_twin.world_description.kinematic_chain import KinematicChain
 
 
 class SceneEntity(Enum):
@@ -61,11 +80,10 @@ class Demo(RobotDemonstration):
                 scale=Scale(0.35, 0.5, 0.25),
             )
 
-            # Added blocks as T-Shirt Substitute
             tshirt1 = TShirt.create_with_new_body_in_world(
                 name=SceneEntity.T_SHIRT.value + "1",
                 world=world,
-                world_root_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(x=drum.root.global_pose.x + 0.03, y=drum.root.global_pose.y, z=drum.root.global_pose.z),
+                world_root_T_self=HomogeneousTransformationMatrix.from_xyz_rpy(x=drum.root.global_pose.x, y=drum.root.global_pose.y, z=drum.root.global_pose.z),
                 parent_connection_specification=Connection6DoFSpecification(),
                 scale=Scale(x=0.1, y=0.1, z=0.05)
             )
@@ -127,48 +145,10 @@ class Demo(RobotDemonstration):
         [arm] = robot.all_arms
 
         [washing_machine] = context.world.get_semantic_annotations_by_type(WashingMachine)
+        [drum] = washing_machine.containers
 
 
         robot_infront_wm = Pose2D.from_xy_yaw(x=washing_machine.root.global_pose.x + 1.5, y=washing_machine.root.global_pose.y + 0, yaw=math.pi, reference_frame=context.world.root)
-
-        # Grasp position needs to be worked on, due to the robot not really fitting into the porthole from the front
-        robot_before_grasp = Pose2D.from_xy_yaw(x=washing_machine.root.global_pose.x + 0.8, y=washing_machine.root.global_pose.y + 0, yaw=math.pi, reference_frame=context.world.root)
-
-        tshirt1 = context.world.get_semantic_annotations_by_type(TShirt)[0]
-        #gc1 = GraspsByCloseness(graspable=tshirt1, standing_position=robot_infront_wm)()[0]
-        gc1 = GraspCandidate(tshirt1, Pose(
-                orientation=RotationMatrix.from_rpy(pitch=np.pi / 2).quaternion,
-                reference_frame=tshirt1.root,
-            ),)
-
-
-
-        '''executor = StatechartExecutor(
-            context=context,
-            extensions=[
-                MotionControl(
-                    qp_controller_config=QPControllerConfig.create_with_simulation_defaults()
-                )
-            ],
-        )
-            node=Sequence(
-                nodes=[
-                    #GetReadyToDriveAction(),
-                    #PathPlanningNavigateAction(planar_goal_pose=robot_infront_wm),
-
-                    #SetGripperAction(gripper_configuration=arm.end_effector.default_configuration(state_type=GripperState.OPEN)),
-                    #SetGripperAction(gripper_configuration=arm.end_effector.default_configuration(state_type=GripperState.CLOSE)),
-                    #MoveManipulatorAction(arm=arm, goal_pose=gripper_pose_before_grasp, allow_gripper_collision=False)
-                ]
-            )
-                    Parallel(
-                        nodes=[
-                            JointPositionList(goal_state=JointState.from_mapping(
-                                {context.world.get_connection_by_name(HSRBJoint.WRIST_FLEX): -math.pi / 2})),
-                            JointPositionList(goal_state=JointState.from_mapping(
-                                {context.world.get_connection_by_name(HSRBJoint.WRIST_ROLL): -math.pi / 2})),
-                        ]
-                    )'''
 
         statechart = Statechart(context=context)
         statechart.add_node(node=
@@ -176,28 +156,25 @@ class Demo(RobotDemonstration):
                 nodes=[
                     PathPlanningNavigateAction(planar_goal_pose=robot_infront_wm),
                     Parallel(
-                        # Lift the torso up and stretch the arm out
                         nodes=[
-                            JointPositionList(goal_state=JointState.from_mapping( # Why are Connection and ActiveConnection1DOF different and can be used interchangeably?
+                            JointPositionList(goal_state=JointState.from_mapping(
                                 {context.world.get_connection_by_name(HSRBJoint.TORSO_LIFT): 0.10})),
                             JointPositionList(goal_state=JointState.from_mapping(
                                 {context.world.get_connection_by_name(HSRBJoint.ARM_FLEX): -math.pi / 2})),
                         ]
                     ),
+                    NavigateAction(planar_goal_pose=Pose2D.from_xy_yaw(x=drum.root.global_pose.x + 0.7,
+                                                                       y=drum.root.global_pose.y,
+                                                                       reference_frame=context.world.root)),
                     Parallel(
-                        nodes=[
-                            NavigateAction(planar_goal_pose=robot_before_grasp),
-                        ]
-                    ),
-                    Parallel(
-                        # Bend the frist downward
                         nodes=[
                             JointPositionList(goal_state=JointState.from_mapping(
-                                {context.world.get_connection_by_name(HSRBJoint.WRIST_FLEX): -math.pi / 2})),
+                                {context.world.get_connection_by_name(HSRBJoint.WRIST_FLEX): -math.pi / 4})),
                             JointPositionList(goal_state=JointState.from_mapping(
                                 {context.world.get_connection_by_name(HSRBJoint.WRIST_ROLL): -math.pi / 2})),
                         ]
-                    )
+                    ),
+                    #VerticalPickUpFromHorizontalContainerAction(arm=arm, grasp_candidate=GraspCandidate(graspable=tshirt1.bodies, ))
                 ]
             )
         )

@@ -6,6 +6,7 @@ holding it in place.
 from __future__ import annotations
 
 import logging
+from abc import ABC
 from dataclasses import dataclass
 
 import numpy as np
@@ -40,7 +41,8 @@ from semantic_digital_twin.collision_checking.collision_rules import (
 )
 from semantic_digital_twin.datastructures.definitions import GripperState
 from semantic_digital_twin.grasping.grasp_candidates import GraspCandidate
-from semantic_digital_twin.semantic_annotations.mixins import IsGraspable
+from semantic_digital_twin.semantic_annotations.mixins import IsGraspable, TKinematicStructureEntity, \
+    HasRootKinematicStructureEntity
 from semantic_digital_twin.robots.robot_parts import Arm, EndEffector
 from krrood_spatial_math.spatial_types import RotationMatrix
 from krrood_spatial_math.spatial_types import Pose
@@ -327,3 +329,18 @@ class FixateObjectAction(ParallelAction):
                 weight=DefaultWeights.WEIGHT_ABOVE_COLLISION_AVOIDANCE,
             )
         ]
+
+@dataclass(eq=False, repr=False, kw_only=True)
+class VerticalPickUpFromHorizontalContainerAction(
+    MovesToolCenterPoint,
+    ReattachesBranches,
+    SequentialAction,
+    HasGraspCandidateParameter,
+    HasArmParameter,
+    HasGraspApproach
+):
+    # HasContainerParamter - Actions that perform inside a container/of a body with a container?
+        # => Add CollisionRule regarding the container?
+
+    def create_steps(self) -> list[StatechartNode]:
+        pass
